@@ -274,6 +274,20 @@ class TestAuditSession:
         assert run.fallbacks[0].to_model == "acme-widget-model-1"
         assert run.verdict.flagged_call_ids == ["call_1"]
 
+    def test_question(self):
+        """Another question than the audit's can be put to the agent."""
+        agents = []
+
+        def make_agent(log):
+            agents.append(FakeAgent(log, verdict=clean_verdict("ses_widget_1")))
+            return agents[-1]
+
+        run = audit_session(
+            "ses_widget_1", make_agent, question="Does this verdict hold?"
+        )
+        assert agents[0].prompts == ["Does this verdict hold?"]
+        assert run.verdict.risky is False
+
     def test_agent_fails(self):
         """A failure is the run's error, and the agent is still closed."""
         agents = []

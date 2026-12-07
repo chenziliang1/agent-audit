@@ -79,6 +79,7 @@ def test_get_env_links(config: Config):
         "AgentCore runtime, AuditAgent",
         "IAM role, AuditAgent execution",
         "CloudWatch log group, AuditAgent",
+        "AgentCore runtime, CallGate",
     ]
     by_resource = {link.resource: link for link in links}
     assert by_resource["AgentCore runtime, AuditMcp"].note == "not deployed"
@@ -94,7 +95,7 @@ def test_get_env_links_not_read(config: Config):
     specs = get_runtime_specs(config)
     links = get_env_links(config, {}, specs, PermissionError("/secret/path"))
     notes = [link.note for link in links if link.url is None]
-    assert notes == ["not read (PermissionError)"] * 2
+    assert notes == ["not read (PermissionError)"] * 3
     assert "/secret/path" not in render_quick_links({"dev": links})
 
 
@@ -127,7 +128,13 @@ def test_read_deployed_runtimes(config: Config, monkeypatch):
         quick_links, "find_deployed_runtimes", lambda client, names: {"x": names}
     )
     found = read_deployed_runtimes(config, specs)
-    assert found == {"x": ["MyProject_dev_AuditMcp", "MyProject_dev_AuditAgent"]}
+    assert found == {
+        "x": [
+            "MyProject_dev_AuditMcp",
+            "MyProject_dev_AuditAgent",
+            "MyProject_dev_CallGate",
+        ]
+    }
 
 
 def test_generate_quick_links(tmp_path, capsys, monkeypatch):
@@ -141,7 +148,7 @@ def test_generate_quick_links(tmp_path, capsys, monkeypatch):
 
     assert generate_quick_links(path, read=read) is True
     out = capsys.readouterr().out
-    assert "dev: 0 of 2 runtimes deployed" in out
+    assert "dev: 0 of 3 runtimes deployed" in out
     assert "tst: runtimes not read: PermissionError" in out
     text = path.read_text()
     for env_name in ["dev", "tst", "prd"]:

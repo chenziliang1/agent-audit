@@ -41,6 +41,9 @@ class PathEnum:
     # The runs of `mise run eval-run`, one directory each; under tmp/, so not in Git
     dir_eval = dir_project_root / "tmp" / "eval"
 
+    # The stores of `mise run batch-audit`, one directory each; under tmp/ too
+    dir_batch = dir_project_root / "tmp" / "batch"
+
     # Test
     dir_htmlcov = dir_project_root / "htmlcov"
 

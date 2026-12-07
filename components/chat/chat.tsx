@@ -98,12 +98,14 @@ export function Chat({ site }: { site: SiteConfig }) {
         )}
 
         {/* Messages */}
-        {messages.map((message) => (
+        {messages.map((message, index) => (
           <PreviewMessage
             key={message.id}
             message={message}
             append={append}
             verdictLabels={site.chat.verdict}
+            stepLabels={site.chat.steps}
+            isStreaming={isLoading && index === messages.length - 1}
           />
         ))}
 

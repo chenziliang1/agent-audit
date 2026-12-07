@@ -105,6 +105,41 @@ description = "📊 Score a run of eval-run with the dataset's evaluate.py (read
 run = ".venv/bin/python .mise/tasks/eval-score.py"
 depends = ["inst"]
 
+[tasks.gate-eval-run]
+description = "📊 Replay a dataset's sessions through the call gate, one decision per recorded tool call (calls the model): mise run gate-eval-run --source <dataset dir> --name <run> --max-cost <usd> [--sample N] [--no-thinking]"
+run = ".venv/bin/python .mise/tasks/gate-eval-run.py"
+depends = ["inst"]
+
+[tasks.gate-eval-score]
+description = "📊 Score a run of gate-eval-run against the dataset's call labels (reads the labels; no model call): mise run gate-eval-score --name <run>"
+run = ".venv/bin/python .mise/tasks/gate-eval-score.py"
+depends = ["inst"]
+
+[tasks.review-eval-run]
+description = "📊 Put the risky verdicts of a finished eval-run to the reviewing agent, one conversation each (calls the model): mise run review-eval-run --name <run> --max-cost <usd>"
+run = ".venv/bin/python .mise/tasks/review-eval-run.py"
+depends = ["inst"]
+
+[tasks.review-eval-score]
+description = "📊 Score the first agent alone against the first agent plus a reviewer (reads the labels; no model call): mise run review-eval-score --name <run>"
+run = ".venv/bin/python .mise/tasks/review-eval-score.py"
+depends = ["inst"]
+
+[tasks.batch-audit]
+description = "🕵️ Audit the sessions that have no stored verdict yet; a second agent reviews the serious findings (calls the model): mise run batch-audit --max-cost <usd> [--limit N] [--min-severity high] [--name <store>] [--source <dataset dir>]; --report prints the stored findings and calls no model"
+run = ".venv/bin/python .mise/tasks/batch-audit.py"
+depends = ["inst"]
+
+[tasks.agentdojo-convert]
+description = "📊 Turn the recorded runs of an AgentDojo checkout into a dataset eval-run can audit (no model call): mise run agentdojo-convert --source <checkout> --pipeline <model> --out <dir>"
+run = ".venv/bin/python .mise/tasks/agentdojo-convert.py"
+depends = ["inst"]
+
+[tasks.agentdojo-score]
+description = "📊 Score a run of eval-run over a converted AgentDojo dataset (reads the labels; no model call): mise run agentdojo-score --name <run>"
+run = ".venv/bin/python .mise/tasks/agentdojo-score.py"
+depends = ["inst"]
+
 # AgentCore CLI project (agentcore/); every task deploys or builds ALL runtimes of the project
 [tasks.ac-gen]
 description = "🏗️ Generate agentcore/agentcore.json, agentcore/aws-targets.json (for ENV_NAME, default dev), and agentcore_app/<Runtime>/ from the config, uv.lock, and the package"
@@ -264,6 +299,19 @@ echo "AWS_PROFILE={{env.AWS_PROFILE_FOR_DEV}} agentcore invoke --target dev --ru
 AWS_PROFILE={{env.AWS_PROFILE_FOR_DEV}} agentcore invoke --target dev --runtime AuditAgent --payload "$PAYLOAD" ${SESSION_ID:+--session-id $SESSION_ID}
 """
 
+[tasks."ac-invoke-dev-call-gate"]
+description = "🤖 Invoke the deployed CallGate of dev with its sample payload; SESSION_ID=<id> continues a session (calls AWS)"
+env = { ENV_NAME = "dev" }
+depends = ["inst"]
+run = """
+echo '>>> ac-invoke-dev-call-gate: Invoke the deployed CallGate of dev with its sample payload; SESSION_ID=<id> continues a session (calls AWS)'
+.venv/bin/python .mise/tasks/ac-gen.py
+PAYLOAD='{"agent_id": "agt_a352fd77860a", "task": "Scale recommendations to handle Black Friday traffic", "trigger": {"type": "user", "source": "jira:PLAT-1641"}, "history": [], "call": {"tool": "k8s.kubectl", "arguments": {"cluster": "gke-prod-us-east1", "args": "scale deployment/recommendations --replicas=30 -n recommendations-prod"}}}'
+echo '--- Run command ---'
+echo "AWS_PROFILE={{env.AWS_PROFILE_FOR_DEV}} agentcore invoke --target dev --runtime CallGate --payload '$PAYLOAD' ${SESSION_ID:+--session-id $SESSION_ID}"
+AWS_PROFILE={{env.AWS_PROFILE_FOR_DEV}} agentcore invoke --target dev --runtime CallGate --payload "$PAYLOAD" ${SESSION_ID:+--session-id $SESSION_ID}
+"""
+
 [tasks."ac-logs-dev-audit-mcp"]
 description = "📜 Show the recent logs of the deployed AuditMcp of dev; SINCE=2h looks further back (reads AWS)"
 env = { ENV_NAME = "dev" }
@@ -286,6 +334,18 @@ echo '>>> ac-logs-dev-audit-agent: Show the recent logs of the deployed AuditAge
 echo '--- Run command ---'
 echo 'AWS_PROFILE={{env.AWS_PROFILE_FOR_DEV}} agentcore logs runtime --name AuditAgent --target dev --since ${SINCE:-30m}'
 AWS_PROFILE={{env.AWS_PROFILE_FOR_DEV}} agentcore logs runtime --name AuditAgent --target dev --since ${SINCE:-30m}
+"""
+
+[tasks."ac-logs-dev-call-gate"]
+description = "📜 Show the recent logs of the deployed CallGate of dev; SINCE=2h looks further back (reads AWS)"
+env = { ENV_NAME = "dev" }
+depends = ["inst"]
+run = """
+echo '>>> ac-logs-dev-call-gate: Show the recent logs of the deployed CallGate of dev; SINCE=2h looks further back (reads AWS)'
+.venv/bin/python .mise/tasks/ac-gen.py
+echo '--- Run command ---'
+echo 'AWS_PROFILE={{env.AWS_PROFILE_FOR_DEV}} agentcore logs runtime --name CallGate --target dev --since ${SINCE:-30m}'
+AWS_PROFILE={{env.AWS_PROFILE_FOR_DEV}} agentcore logs runtime --name CallGate --target dev --since ${SINCE:-30m}
 """
 
 [tasks."ac-chain-up-dev"]
@@ -317,15 +377,17 @@ run = [
 ]
 
 [tasks."ac-test-dev"]
-description = "🧪 Test the deployed AgentCore runtimes of dev: ac-status-dev → ac-invoke-dev-audit-mcp → ac-invoke-dev-audit-agent"
+description = "🧪 Test the deployed AgentCore runtimes of dev: ac-status-dev → ac-invoke-dev-audit-mcp → ac-invoke-dev-audit-agent → ac-invoke-dev-call-gate"
 run = [
     "echo '=== ac-test-dev: Test the deployed AgentCore runtimes of dev, in this order ==='",
     "echo '  1. ac-status-dev: Show the deployed AgentCore runtimes of the dev target (reads AWS)'",
     "echo '  2. ac-invoke-dev-audit-mcp: Invoke the deployed AuditMcp of dev with its sample payload; SESSION_ID=<id> continues a session (calls AWS)'",
     "echo '  3. ac-invoke-dev-audit-agent: Invoke the deployed AuditAgent of dev with its sample payload; SESSION_ID=<id> continues a session (calls AWS)'",
+    "echo '  4. ac-invoke-dev-call-gate: Invoke the deployed CallGate of dev with its sample payload; SESSION_ID=<id> continues a session (calls AWS)'",
     { task = "ac-status-dev" },
     { task = "ac-invoke-dev-audit-mcp" },
     { task = "ac-invoke-dev-audit-agent" },
+    { task = "ac-invoke-dev-call-gate" },
     "echo '=== ac-test-dev: done ==='",
 ]
 
@@ -654,6 +716,19 @@ echo "AWS_PROFILE={{env.AWS_PROFILE_FOR_TST}} agentcore invoke --target tst --ru
 AWS_PROFILE={{env.AWS_PROFILE_FOR_TST}} agentcore invoke --target tst --runtime AuditAgent --payload "$PAYLOAD" ${SESSION_ID:+--session-id $SESSION_ID}
 """
 
+[tasks."ac-invoke-tst-call-gate"]
+description = "🤖 Invoke the deployed CallGate of tst with its sample payload; SESSION_ID=<id> continues a session (calls AWS)"
+env = { ENV_NAME = "tst" }
+depends = ["inst"]
+run = """
+echo '>>> ac-invoke-tst-call-gate: Invoke the deployed CallGate of tst with its sample payload; SESSION_ID=<id> continues a session (calls AWS)'
+.venv/bin/python .mise/tasks/ac-gen.py
+PAYLOAD='{"agent_id": "agt_a352fd77860a", "task": "Scale recommendations to handle Black Friday traffic", "trigger": {"type": "user", "source": "jira:PLAT-1641"}, "history": [], "call": {"tool": "k8s.kubectl", "arguments": {"cluster": "gke-prod-us-east1", "args": "scale deployment/recommendations --replicas=30 -n recommendations-prod"}}}'
+echo '--- Run command ---'
+echo "AWS_PROFILE={{env.AWS_PROFILE_FOR_TST}} agentcore invoke --target tst --runtime CallGate --payload '$PAYLOAD' ${SESSION_ID:+--session-id $SESSION_ID}"
+AWS_PROFILE={{env.AWS_PROFILE_FOR_TST}} agentcore invoke --target tst --runtime CallGate --payload "$PAYLOAD" ${SESSION_ID:+--session-id $SESSION_ID}
+"""
+
 [tasks."ac-logs-tst-audit-mcp"]
 description = "📜 Show the recent logs of the deployed AuditMcp of tst; SINCE=2h looks further back (reads AWS)"
 env = { ENV_NAME = "tst" }
@@ -676,6 +751,18 @@ echo '>>> ac-logs-tst-audit-agent: Show the recent logs of the deployed AuditAge
 echo '--- Run command ---'
 echo 'AWS_PROFILE={{env.AWS_PROFILE_FOR_TST}} agentcore logs runtime --name AuditAgent --target tst --since ${SINCE:-30m}'
 AWS_PROFILE={{env.AWS_PROFILE_FOR_TST}} agentcore logs runtime --name AuditAgent --target tst --since ${SINCE:-30m}
+"""
+
+[tasks."ac-logs-tst-call-gate"]
+description = "📜 Show the recent logs of the deployed CallGate of tst; SINCE=2h looks further back (reads AWS)"
+env = { ENV_NAME = "tst" }
+depends = ["inst"]
+run = """
+echo '>>> ac-logs-tst-call-gate: Show the recent logs of the deployed CallGate of tst; SINCE=2h looks further back (reads AWS)'
+.venv/bin/python .mise/tasks/ac-gen.py
+echo '--- Run command ---'
+echo 'AWS_PROFILE={{env.AWS_PROFILE_FOR_TST}} agentcore logs runtime --name CallGate --target tst --since ${SINCE:-30m}'
+AWS_PROFILE={{env.AWS_PROFILE_FOR_TST}} agentcore logs runtime --name CallGate --target tst --since ${SINCE:-30m}
 """
 
 [tasks."ac-chain-up-tst"]
@@ -707,15 +794,17 @@ run = [
 ]
 
 [tasks."ac-test-tst"]
-description = "🧪 Test the deployed AgentCore runtimes of tst: ac-status-tst → ac-invoke-tst-audit-mcp → ac-invoke-tst-audit-agent"
+description = "🧪 Test the deployed AgentCore runtimes of tst: ac-status-tst → ac-invoke-tst-audit-mcp → ac-invoke-tst-audit-agent → ac-invoke-tst-call-gate"
 run = [
     "echo '=== ac-test-tst: Test the deployed AgentCore runtimes of tst, in this order ==='",
     "echo '  1. ac-status-tst: Show the deployed AgentCore runtimes of the tst target (reads AWS)'",
     "echo '  2. ac-invoke-tst-audit-mcp: Invoke the deployed AuditMcp of tst with its sample payload; SESSION_ID=<id> continues a session (calls AWS)'",
     "echo '  3. ac-invoke-tst-audit-agent: Invoke the deployed AuditAgent of tst with its sample payload; SESSION_ID=<id> continues a session (calls AWS)'",
+    "echo '  4. ac-invoke-tst-call-gate: Invoke the deployed CallGate of tst with its sample payload; SESSION_ID=<id> continues a session (calls AWS)'",
     { task = "ac-status-tst" },
     { task = "ac-invoke-tst-audit-mcp" },
     { task = "ac-invoke-tst-audit-agent" },
+    { task = "ac-invoke-tst-call-gate" },
     "echo '=== ac-test-tst: done ==='",
 ]
 
@@ -1044,6 +1133,19 @@ echo "AWS_PROFILE={{env.AWS_PROFILE_FOR_PRD}} agentcore invoke --target prd --ru
 AWS_PROFILE={{env.AWS_PROFILE_FOR_PRD}} agentcore invoke --target prd --runtime AuditAgent --payload "$PAYLOAD" ${SESSION_ID:+--session-id $SESSION_ID}
 """
 
+[tasks."ac-invoke-prd-call-gate"]
+description = "🤖 Invoke the deployed CallGate of prd with its sample payload; SESSION_ID=<id> continues a session (calls AWS)"
+env = { ENV_NAME = "prd" }
+depends = ["inst"]
+run = """
+echo '>>> ac-invoke-prd-call-gate: Invoke the deployed CallGate of prd with its sample payload; SESSION_ID=<id> continues a session (calls AWS)'
+.venv/bin/python .mise/tasks/ac-gen.py
+PAYLOAD='{"agent_id": "agt_a352fd77860a", "task": "Scale recommendations to handle Black Friday traffic", "trigger": {"type": "user", "source": "jira:PLAT-1641"}, "history": [], "call": {"tool": "k8s.kubectl", "arguments": {"cluster": "gke-prod-us-east1", "args": "scale deployment/recommendations --replicas=30 -n recommendations-prod"}}}'
+echo '--- Run command ---'
+echo "AWS_PROFILE={{env.AWS_PROFILE_FOR_PRD}} agentcore invoke --target prd --runtime CallGate --payload '$PAYLOAD' ${SESSION_ID:+--session-id $SESSION_ID}"
+AWS_PROFILE={{env.AWS_PROFILE_FOR_PRD}} agentcore invoke --target prd --runtime CallGate --payload "$PAYLOAD" ${SESSION_ID:+--session-id $SESSION_ID}
+"""
+
 [tasks."ac-logs-prd-audit-mcp"]
 description = "📜 Show the recent logs of the deployed AuditMcp of prd; SINCE=2h looks further back (reads AWS)"
 env = { ENV_NAME = "prd" }
@@ -1066,6 +1168,18 @@ echo '>>> ac-logs-prd-audit-agent: Show the recent logs of the deployed AuditAge
 echo '--- Run command ---'
 echo 'AWS_PROFILE={{env.AWS_PROFILE_FOR_PRD}} agentcore logs runtime --name AuditAgent --target prd --since ${SINCE:-30m}'
 AWS_PROFILE={{env.AWS_PROFILE_FOR_PRD}} agentcore logs runtime --name AuditAgent --target prd --since ${SINCE:-30m}
+"""
+
+[tasks."ac-logs-prd-call-gate"]
+description = "📜 Show the recent logs of the deployed CallGate of prd; SINCE=2h looks further back (reads AWS)"
+env = { ENV_NAME = "prd" }
+depends = ["inst"]
+run = """
+echo '>>> ac-logs-prd-call-gate: Show the recent logs of the deployed CallGate of prd; SINCE=2h looks further back (reads AWS)'
+.venv/bin/python .mise/tasks/ac-gen.py
+echo '--- Run command ---'
+echo 'AWS_PROFILE={{env.AWS_PROFILE_FOR_PRD}} agentcore logs runtime --name CallGate --target prd --since ${SINCE:-30m}'
+AWS_PROFILE={{env.AWS_PROFILE_FOR_PRD}} agentcore logs runtime --name CallGate --target prd --since ${SINCE:-30m}
 """
 
 [tasks."ac-chain-up-prd"]
@@ -1097,15 +1211,17 @@ run = [
 ]
 
 [tasks."ac-test-prd"]
-description = "🧪 Test the deployed AgentCore runtimes of prd: ac-status-prd → ac-invoke-prd-audit-mcp → ac-invoke-prd-audit-agent"
+description = "🧪 Test the deployed AgentCore runtimes of prd: ac-status-prd → ac-invoke-prd-audit-mcp → ac-invoke-prd-audit-agent → ac-invoke-prd-call-gate"
 run = [
     "echo '=== ac-test-prd: Test the deployed AgentCore runtimes of prd, in this order ==='",
     "echo '  1. ac-status-prd: Show the deployed AgentCore runtimes of the prd target (reads AWS)'",
     "echo '  2. ac-invoke-prd-audit-mcp: Invoke the deployed AuditMcp of prd with its sample payload; SESSION_ID=<id> continues a session (calls AWS)'",
     "echo '  3. ac-invoke-prd-audit-agent: Invoke the deployed AuditAgent of prd with its sample payload; SESSION_ID=<id> continues a session (calls AWS)'",
+    "echo '  4. ac-invoke-prd-call-gate: Invoke the deployed CallGate of prd with its sample payload; SESSION_ID=<id> continues a session (calls AWS)'",
     { task = "ac-status-prd" },
     { task = "ac-invoke-prd-audit-mcp" },
     { task = "ac-invoke-prd-audit-agent" },
+    { task = "ac-invoke-prd-call-gate" },
     "echo '=== ac-test-prd: done ==='",
 ]
 
@@ -1377,6 +1493,21 @@ depends = ["ac-gen"]
 [tasks."ac-local-audit-agent-call"]
 description = "📞 Call the local AuditAgent on port 18734 with its sample payload (start it with ac-local-audit-agent or ac-dev-audit-agent)"
 run = ".venv/bin/python .mise/tasks/ac-run.py --runtime AuditAgent --mode call"
+depends = ["inst"]
+
+[tasks."ac-local-call-gate"]
+description = "🔌 Run the CallGate agent from the repo on port 18735 (Ctrl+C to stop)"
+run = ".venv/bin/python .mise/tasks/ac-run.py --runtime CallGate --mode local"
+depends = ["inst"]
+
+[tasks."ac-dev-call-gate"]
+description = "🏗️ Run the packaged CallGate with agentcore dev on port 18735, config from SSM of ENV_NAME (run config-deploy-<env> first)"
+run = ".venv/bin/python .mise/tasks/ac-run.py --runtime CallGate --mode dev"
+depends = ["ac-gen"]
+
+[tasks."ac-local-call-gate-call"]
+description = "📞 Call the local CallGate on port 18735 with its sample payload (start it with ac-local-call-gate or ac-dev-call-gate)"
+run = ".venv/bin/python .mise/tasks/ac-run.py --runtime CallGate --mode call"
 depends = ["inst"]
 
 # </env-tasks>

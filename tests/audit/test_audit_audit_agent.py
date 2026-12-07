@@ -9,6 +9,11 @@ from agent_app.audit.audit_agent import SessionVerdict
 from agent_app.audit.audit_agent import VerdictReceipt
 from agent_app.audit.audit_agent import VerdictLog
 from agent_app.audit.audit_agent import ModelLog
+from agent_app.audit.audit_agent import AgentStep
+from agent_app.audit.audit_agent import StepFeed
+from agent_app.audit.audit_agent import describe_step
+from agent_app.audit.audit_agent import step_event
+from agent_app.audit.audit_agent import answer_event
 from agent_app.audit.audit_agent import record_verdict
 
 import typing as T
@@ -147,7 +152,11 @@ def test_request_and_response():
     The payload contract: a non-empty prompt in; a result, verdicts, whether
     the model refused, and the models that answered out; every field described.
     """
-    assert AuditAgentRequest.model_validate({"prompt": "hi"}).prompt == "hi"
+    request = AuditAgentRequest.model_validate({"prompt": "hi"})
+    assert request.prompt == "hi"
+    # the steps are told only to a caller that asks for them
+    assert request.stream is False
+    assert AuditAgentRequest.model_validate({"prompt": "hi", "stream": True}).stream
     for payload in [{}, {"prompt": ""}, {"question": "hi"}]:
         with pytest.raises(ValidationError):
             AuditAgentRequest.model_validate(payload)
@@ -159,7 +168,13 @@ def test_request_and_response():
         "refused": False,
         "models": [],
     }
-    models = [AuditAgentRequest, AuditAgentResponse, SessionVerdict, VerdictReceipt]
+    models = [
+        AuditAgentRequest,
+        AuditAgentResponse,
+        SessionVerdict,
+        VerdictReceipt,
+        AgentStep,
+    ]
     for model in models:
         for field in model.model_json_schema()["properties"].values():
             assert field["description"]
@@ -196,6 +211,50 @@ def test_model_log():
     assert log.models == ["acme-widget-model-2", "acme-widget-model-1"]
     log.clear()
     assert log.models == []
+
+
+def test_describe_step():
+    """A step names the tool and the record it is about, and nothing else."""
+    step = describe_step("get_session", {"session_id": "ses_001"})
+    assert step == AgentStep(tool="get_session", target="ses_001")
+    # the session comes before the agent when a call names both
+    step = describe_step(
+        "list_sessions", {"agent_id": "agt_a1", "session_id": "ses_001"}
+    )
+    assert step.target == "ses_001"
+    assert describe_step("get_agent", {"agent_id": "agt_a1"}).target == "agt_a1"
+    # a filter, a query, or a rationale is not a target
+    step = describe_step("search_tool_calls", {"tool": "refund.create", "limit": 5})
+    assert step == AgentStep(tool="search_tool_calls", target=None)
+    step = describe_step("record_verdict", make_verdict("ses_002"))
+    assert step.model_dump() == {"tool": "record_verdict", "target": "ses_002"}
+    assert describe_step("get_session", {"session_id": ""}).target is None
+    assert describe_step("get_session", {"session_id": 7}).target is None
+
+
+def test_step_feed():
+    """Steps reach the listener of the invocation; without one they are dropped."""
+    feed = StepFeed()
+    feed.record(AgentStep(tool="list_policies"))
+    heard = []
+    feed.listen(heard.append)
+    feed.record(AgentStep(tool="get_session", target="ses_001"))
+    feed.listen(None)
+    feed.record(AgentStep(tool="record_verdict", target="ses_001"))
+    assert heard == [AgentStep(tool="get_session", target="ses_001")]
+
+
+def test_events():
+    step = AgentStep(tool="get_session", target="ses_001")
+    assert step_event(step) == {
+        "type": "step",
+        "step": {"tool": "get_session", "target": "ses_001"},
+    }
+    response = AuditAgentResponse(result="Nothing found.", verdicts=[])
+    assert answer_event(response) == {
+        "type": "answer",
+        "answer": response.model_dump(),
+    }
 
 
 def test_a_verdict_is_an_evaluation_prediction():

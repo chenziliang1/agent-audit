@@ -102,6 +102,7 @@ def test_deploy_and_test_tasks():
         "ac-status-dev",
         "ac-invoke-dev-audit-mcp",
         "ac-invoke-dev-audit-agent",
+        "ac-invoke-dev-call-gate",
     ]
     mcp = tasks["ac-invoke-dev-audit-mcp"]["run"]
     assert "--runtime AuditMcp --mcp-method tools/call --mcp-name list_sessions" in mcp
@@ -139,6 +140,7 @@ def test_runtime_tasks():
     for slug, name in [
         ("audit-mcp", "AuditMcp"),
         ("audit-agent", "AuditAgent"),
+        ("call-gate", "CallGate"),
     ]:
         command = f".venv/bin/python .mise/tasks/ac-run.py --runtime {name}"
         assert tasks[f"ac-local-{slug}"]["run"] == f"{command} --mode local"

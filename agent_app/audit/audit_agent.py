@@ -12,6 +12,10 @@ The agent reads the audit data through the MCP tools and answers in prose. Its
 conclusions also leave as data: it calls :func:`record_verdict` once per session
 it audits, and the verdicts recorded during one invocation are returned next to
 the answer, so a caller (the web page, an evaluation run) never parses prose.
+
+A caller that asks for it (``stream``) is also told what the agent is doing
+while it works: one :class:`AgentStep` per tool call, as the call starts, and
+the answer as the last event.
 """
 
 from __future__ import annotations
@@ -35,6 +39,7 @@ class AuditAgentRequest(BaseModel):
 
     # fmt: off
     prompt: str = Field(min_length=1, description="What to audit, or a question about agents, sessions, tool calls, or policies.")
+    stream: bool = Field(default=False, description="True to be told the agent's steps while it works: the answer is then a stream of events (text/event-stream), one per tool call the agent starts, and the response as the last one.")
     # fmt: on
 
 
@@ -202,6 +207,84 @@ class ModelLog:
         The models, in the order they first answered.
         """
         return list(self._models)
+
+
+class AgentStep(BaseModel):
+    """
+    One thing the agent did while it worked on an answer: a tool call, named
+    when it starts. It says which tool and what record the call is about, never
+    the call's result: a step is progress to show, not evidence to read.
+    """
+
+    # fmt: off
+    tool: str = Field(description="The tool the agent called, by the name the agent knows it by.")
+    target: str | None = Field(default=None, description="The session or agent the call is about, when its arguments name one.")
+    # fmt: on
+
+
+#: The arguments that say what record a tool call is about; the first one a
+#: call has wins.
+STEP_TARGET_KEYS = ("session_id", "agent_id")
+
+
+def describe_step(tool: str, arguments: T.Mapping[str, T.Any]) -> AgentStep:
+    """
+    The step for a call of ``tool`` with ``arguments``. Only an ID among the
+    arguments is kept: a rationale, a query, or a filter stays out of the
+    stream.
+    """
+    for key in STEP_TARGET_KEYS:
+        value = arguments.get(key)
+        if isinstance(value, str) and value:
+            return AgentStep(tool=tool, target=value)
+    return AgentStep(tool=tool)
+
+
+class StepFeed:
+    """
+    Where the steps of the invocation in progress go.
+
+    The runtime gives the agent one feed. For an invocation whose caller wants
+    the steps it sets a listener, a function called with every step as the
+    step starts; for any other invocation there is none, and a step is
+    dropped: nothing keeps what nobody reads.
+    """
+
+    def __init__(self):
+        self._listener: T.Callable[[AgentStep], None] | None = None
+
+    def listen(self, listener: T.Callable[[AgentStep], None] | None) -> None:
+        """
+        Send the steps to ``listener`` from now on; None stops sending.
+        """
+        self._listener = listener
+
+    def record(self, step: AgentStep) -> None:
+        """
+        Tell the listener of this invocation of ``step``, if there is one.
+        """
+        if self._listener is not None:
+            self._listener(step)
+
+
+#: The ``type`` of the two events of a streamed answer.
+EVENT_STEP = "step"
+EVENT_ANSWER = "answer"
+
+
+def step_event(step: AgentStep) -> dict:
+    """
+    The event that tells a caller of ``step``.
+    """
+    return {"type": EVENT_STEP, "step": step.model_dump()}
+
+
+def answer_event(response: AuditAgentResponse) -> dict:
+    """
+    The last event of a streamed answer: the whole response, as a caller that
+    does not stream gets it.
+    """
+    return {"type": EVENT_ANSWER, "answer": response.model_dump()}
 
 
 def record_verdict(

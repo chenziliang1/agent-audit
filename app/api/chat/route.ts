@@ -14,9 +14,11 @@ import { loadSite } from "@/lib/site/load"
  *
  * It takes the last user message, asks the `AuditAgent` runtime (see
  * `lib/agent/invoke.ts`), and answers in the AI SDK's UI message stream. The
- * agent does not stream: it returns its whole answer after several model
- * calls, so the stream stays silent until then, and the page shows its
- * "thinking" state for that long.
+ * agent's text is not streamed: it returns its whole answer after several
+ * model calls. What is sent meanwhile is what the agent is doing, one
+ * `data-step` part per tool call it starts, so the page can show its work
+ * instead of a bare "thinking" state. A runtime that does not report its steps
+ * leaves the stream silent until the answer.
  *
  * The browser sends the whole conversation with every request. Only the last
  * user message is used: the agent remembers the conversation itself, per
@@ -81,7 +83,11 @@ export async function POST(request: Request): Promise<Response> {
 
   const stream = createUIMessageStream<AuditUIMessage>({
     execute: async ({ writer }) => {
-      const answer = await invokeAuditAgent(prompt, runtimeSessionId)
+      let steps = 0
+      const answer = await invokeAuditAgent(prompt, runtimeSessionId, (step) => {
+        steps += 1
+        writer.write({ type: "data-step", id: `step-${steps}`, data: step })
+      })
 
       if (answer.refused) {
         writer.write({ type: "data-refusal", data: { message: answer.result } })

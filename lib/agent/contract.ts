@@ -9,6 +9,7 @@
  * The answer's shape is `AuditAgentResponse` of `agent_app/audit/audit_agent.py`.
  * The two are kept in step by hand: a field added there is added here, and
  * `parseAgentResponse` rejects an answer that lacks a field this file names.
+ * The same holds for `AgentStep` and the two events of a streamed answer.
  */
 
 /** How bad a session is; `none` is the severity of a session that is not risky. */
@@ -43,8 +44,31 @@ export interface AuditAgentResponse {
   models: string[]
 }
 
+/**
+ * One thing the agent did while it worked on an answer: a tool call, named
+ * when it starts. `AgentStep` of `agent_app/audit/audit_agent.py`.
+ */
+export interface AgentStep {
+  /** The tool the agent called, by the name the agent knows it by. */
+  tool: string
+  /** The session or agent the call is about, when its arguments name one. */
+  target: string | null
+}
+
+/**
+ * One event of a streamed answer: a step, as it starts, or the answer, last.
+ * A runtime asked to stream sends these as server-sent events; one that does
+ * not know the request's `stream` field answers with the response alone.
+ */
+export type AgentEvent =
+  | { type: "step"; step: AgentStep }
+  | { type: "answer"; answer: AuditAgentResponse }
+
 /** The agent answered with something that is not an `AuditAgentResponse`. */
 export class AgentResponseError extends Error {}
+
+/** The agent's run failed after its stream began: the stream's last event said so. */
+export class AgentStreamError extends Error {}
 
 /**
  * The longest question the route passes on. An audit question is a sentence or
@@ -122,6 +146,57 @@ export function parseAgentResponse(raw: unknown): AuditAgentResponse {
     refused: raw.refused === true,
     models: raw.models === undefined ? [] : stringList(raw.models, "models"),
   }
+}
+
+/**
+ * `raw`, the parsed JSON of one event of a streamed answer, as an `AgentEvent`;
+ * `null` for an event of a type this file does not know, which a newer runtime
+ * may send and an older page skips.
+ *
+ * @throws AgentStreamError for the event that reports a failure: the runtime
+ *   cannot change its status once the stream began, so it says it in the body.
+ * @throws AgentResponseError when a step or the answer has the wrong shape.
+ */
+export function parseAgentEvent(raw: unknown): AgentEvent | null {
+  if (!isRecord(raw)) throw new AgentResponseError("the event is not an object")
+  if (raw.type === undefined && raw.error !== undefined) {
+    const kind = typeof raw.error_type === "string" ? raw.error_type : "error"
+    throw new AgentStreamError(`the agent failed while answering (${kind}): ${String(raw.error)}`)
+  }
+  if (raw.type === "step") {
+    const step = raw.step
+    if (!isRecord(step)) throw new AgentResponseError("step is not an object")
+    if (typeof step.tool !== "string") throw new AgentResponseError("step.tool is not a string")
+    if (step.target !== undefined && step.target !== null && typeof step.target !== "string") {
+      throw new AgentResponseError("step.target is not a string")
+    }
+    return { type: "step", step: { tool: step.tool, target: step.target ?? null } }
+  }
+  if (raw.type === "answer") return { type: "answer", answer: parseAgentResponse(raw.answer) }
+  return null
+}
+
+/**
+ * The complete server-sent events at the start of `buffer`, each as the text
+ * of its `data:` lines, and what is left of the buffer: the beginning of an
+ * event whose end has not arrived yet.
+ *
+ * Only what the runtime sends is read: `data:` lines, events separated by an
+ * empty line. An event without a `data:` line (a comment, a keep-alive) is
+ * dropped.
+ */
+export function splitSseEvents(buffer: string): { events: string[]; rest: string } {
+  const blocks = buffer.replace(/\r\n/g, "\n").split("\n\n")
+  const rest = blocks.pop() ?? ""
+  const events: string[] = []
+  for (const block of blocks) {
+    const data = block
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice("data:".length).replace(/^ /, ""))
+    if (data.length > 0) events.push(data.join("\n"))
+  }
+  return { events, rest }
 }
 
 function parseVerdict(raw: unknown, index: number): SessionVerdict {

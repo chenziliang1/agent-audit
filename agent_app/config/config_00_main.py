@@ -59,6 +59,7 @@ class Config(
     agentcore_project_name: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9]{0,22}$")  #: The AgentCore CLI project name, such as ``MyProject``: a letter, then letters and digits, at most 23 characters; it starts every AgentCore resource name.
     audit_agent_model_id: str = Field()  #: The Claude model ID of the AuditAgent on the Anthropic API, such as ``claude-sonnet-5-5``.
     audit_agent_fallback_model_id: str = Field()  #: The Claude model the AuditAgent calls again when ``audit_agent_model_id`` refuses a call and the Anthropic API does not fall back by itself, such as ``claude-sonnet-5``.
+    call_gate_model_id: str = Field()  #: The Claude model ID of the CallGate on the Anthropic API, such as ``claude-haiku-5-5``: one call per decision, so a small, fast model.
     anthropic_api_key: str = Field(repr=False)  #: The Anthropic API key the AuditAgent calls its model with, kept in ``config-<env>-secret.json5``; never shown when a config is printed.
     vercel_team_slug: str = Field()  #: The slug of the Vercel team that hosts the web app, such as ``acme-team``, kept in ``config-shared-secret.json5``: it names an account. It is in the issuer and the subject of the OIDC tokens of the team's deployments.
     vercel_project_name: str = Field()  #: The name of the Vercel project that hosts the web app, such as ``my-project``; only its deployments may assume the web invoker role.

@@ -154,6 +154,17 @@ export interface SiteConfig {
       judgedByLabel: string
       refusalTitle: string
     }
+    /** The words of the trail of the agent's steps (components/chat/StepTrail.tsx). */
+    steps: {
+      /** Above the trail while the agent is still working. */
+      workingLabel: string
+      /** On the folded trail of a finished answer, before the number of steps. */
+      doneLabel: string
+      /** The line of a tool that `tools` has no line for. */
+      otherTool: string
+      /** One line per tool of the agent, by the tool's name. */
+      tools: Record<string, string>
+    }
     suggestedActions: SuggestedAction[]
   }
 }
@@ -218,4 +229,8 @@ export const REQUIRED_SITE_KEYS: readonly string[] = [
   "chat.verdict.flaggedCallsLabel",
   "chat.verdict.judgedByLabel",
   "chat.verdict.refusalTitle",
+  "chat.steps.workingLabel",
+  "chat.steps.doneLabel",
+  "chat.steps.otherTool",
+  "chat.steps.tools",
 ]

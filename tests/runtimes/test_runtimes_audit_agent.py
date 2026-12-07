@@ -5,6 +5,7 @@ from agent_app.runtimes.audit_agent import make_agent
 from agent_app.runtimes.audit_agent import build_agent
 from agent_app.runtimes.audit_agent import verdict_log
 from agent_app.runtimes.audit_agent import model_log
+from agent_app.runtimes.audit_agent import step_feed
 from agent_app.runtimes.audit_agent import app
 from agent_app.runtimes.audit_agent import invoke
 from agent_app.runtimes.audit_agent import main
@@ -18,6 +19,8 @@ from agent_app.config.api import Config
 from agent_app.audit import audit_agent as definition
 from agent_app.audit.audit_agent import VerdictLog
 from agent_app.audit.audit_agent import ModelLog
+from agent_app.audit.audit_agent import AgentStep
+from agent_app.audit.audit_agent import StepFeed
 from agent_app.runtimes import audit_agent
 from agent_app.runtimes.common import ProcessAgent
 from agent_app.runtimes.mcp_connection import get_runtime_arn_env_var
@@ -114,6 +117,48 @@ def test_make_agent(mcp_url):
         agent.cleanup()
 
 
+def test_make_agent_system_prompt(mcp_url):
+    """The same agent with other instructions: how the reviewer is built."""
+    agent = make_agent(
+        "acme-widget-model-1",
+        "fake-key",
+        mcp_url,
+        VerdictLog(),
+        system_prompt="Review the widget verdict you are given.",
+    )
+    try:
+        assert sorted(agent.tool_names) == TOOL_NAMES
+        assert agent.system_prompt == "Review the widget verdict you are given."
+    finally:
+        agent.cleanup()
+
+
+def test_step_hook(mcp_url):
+    """
+    The agent tells the feed of a tool call before the tool runs: its own tool
+    and an MCP tool alike, by name, with the record the call is about.
+    """
+    feed = StepFeed()
+    heard = []
+    feed.listen(heard.append)
+    agent = make_agent(
+        "acme-widget-model-1",
+        "fake-key",
+        mcp_url,
+        VerdictLog(),
+        step_feed=feed,
+    )
+    try:
+        agent.tool.list_policies()
+        agent.tool.record_verdict(session_id="ses_001", **CLEAN)
+    finally:
+        agent.cleanup()
+    assert heard == [
+        AgentStep(tool="list_policies", target=None),
+        AgentStep(tool="record_verdict", target="ses_001"),
+    ]
+
+
 def test_build_agent(mcp_url, monkeypatch):
     """With the dependencies of the process: here the local MCP server of MCP_URL_AUDITMCP."""
     monkeypatch.setenv("MCP_URL_AUDITMCP", mcp_url)
@@ -129,11 +174,16 @@ def test_build_agent(mcp_url, monkeypatch):
         # the agent's model writes to the log invoke() reads
         assert agent.model.model_log is model_log
         # the agent's tool writes to the log invoke() reads
+        heard = []
+        step_feed.listen(heard.append)
         agent.tool.record_verdict(session_id="ses_002", **CLEAN)
         assert [verdict.session_id for verdict in verdict_log.verdicts] == ["ses_002"]
+        # and the agent's hook to the feed a streamed answer listens to
+        assert heard == [AgentStep(tool="record_verdict", target="ses_002")]
     finally:
         agent.cleanup()
         verdict_log.clear()
+        step_feed.listen(None)
 
 
 class FakeAgent:
@@ -146,6 +196,10 @@ class FakeAgent:
 
     def __call__(self, prompt):
         model_log.record(f"model-for-{prompt}")
+        step_feed.record(AgentStep(tool="get_session", target=prompt))
+        if prompt.startswith("broken"):
+            raise ValueError("the widget press jammed")
+        step_feed.record(AgentStep(tool="record_verdict", target=prompt))
         definition.record_verdict(verdict_log, session_id=prompt, **CLEAN)
         if prompt.startswith("refused"):
             return FakeAgentResult("", stop_reason="refusal")
@@ -199,14 +253,48 @@ def test_invoke_refused(monkeypatch):
     assert len(built) == 2
 
 
+def test_invoke_stream(monkeypatch):
+    """
+    Asked to stream, the answer is the agent's steps as they start, then the
+    response a caller that does not stream gets.
+    """
+    monkeypatch.setattr(audit_agent, "agent", ProcessAgent(FakeAgent))
+    events = list(invoke({"prompt": "ses_001", "stream": True}))
+    assert events == [
+        {"type": "step", "step": {"tool": "get_session", "target": "ses_001"}},
+        {"type": "step", "step": {"tool": "record_verdict", "target": "ses_001"}},
+        {"type": "answer", "answer": invoke({"prompt": "ses_001"})},
+    ]
+    assert events[-1]["answer"]["verdicts"] == [{"session_id": "ses_001", **CLEAN}]
+    # nobody listens once the answer is out: a late step goes nowhere
+    step_feed.record(AgentStep(tool="get_session", target="ses_009"))
+    # a refusal is the last event like any answer, after the steps before it
+    events = list(invoke({"prompt": "refused ses_004", "stream": True}))
+    assert [event["type"] for event in events] == ["step", "step", "answer"]
+    assert events[-1]["answer"]["refused"] is True
+    assert events[-1]["answer"]["verdicts"] == []
+
+
+def test_invoke_stream_agent_fails(monkeypatch):
+    """A failure of the agent ends the stream, after the steps before it."""
+    monkeypatch.setattr(audit_agent, "agent", ProcessAgent(FakeAgent))
+    stream = invoke({"prompt": "broken ses_006", "stream": True})
+    assert next(stream)["step"]["tool"] == "get_session"
+    with pytest.raises(ValueError, match="the widget press jammed"):
+        next(stream)
+    # the next request is answered: the lock was released, the listener dropped
+    assert invoke({"prompt": "ses_007"})["result"] == "answer to ses_007"
+
+
 def test_invoke_bad_payload(monkeypatch):
     """A payload that does not validate is a 400 naming the field; no agent is built."""
     built = []
     monkeypatch.setattr(audit_agent, "agent", ProcessAgent(lambda: built.append(1)))
-    with pytest.raises(HTTPException) as info:
-        invoke({"question": "hi"})
-    assert info.value.status_code == 400
-    assert info.value.detail[0]["loc"] == ("prompt",)
+    for payload in [{"question": "hi"}, {"question": "hi", "stream": True}]:
+        with pytest.raises(HTTPException) as info:
+            invoke(payload)
+        assert info.value.status_code == 400
+        assert info.value.detail[0]["loc"] == ("prompt",)
     assert built == []
 
 

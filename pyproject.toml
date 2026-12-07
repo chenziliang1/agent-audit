@@ -37,6 +37,7 @@ test = [
 # A group, not an extra, so ``uv export --only-group agentcore`` emits these (pinned by uv.lock)
 # without the base dependencies above, which stay on the dev machine (aws-cdk-lib and others).
 agentcore = [
+    "anthropic>=0.125.0,<1.0.0", # the Claude API client the CallGate calls its model with; strands-agents[anthropic] brings the same package
     "aws-opentelemetry-distro>=0.22.0,<1.0.0", # AgentCore observability; in the CLI templates
     "bedrock-agentcore[strands-agents]>=1.25.2,<2.0.0", # BedrockAgentCoreApp, the agent runtime's HTTP server
     "boto-session-manager>=2.1.1,<3.0.0", # one.bsm, the runtime's boto session

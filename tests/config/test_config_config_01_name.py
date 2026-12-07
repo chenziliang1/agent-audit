@@ -63,6 +63,8 @@ def test_names(config: Config):
     assert config.agentcore_runtime_physical_name_audit_mcp == "MyProject_dev_AuditMcp"
     assert config.agentcore_runtime_name_audit_agent == "AuditAgent"
     assert config.agentcore_runtime_physical_name_audit_agent == "MyProject_dev_AuditAgent"
+    assert config.agentcore_runtime_name_call_gate == "CallGate"
+    assert config.agentcore_runtime_physical_name_call_gate == "MyProject_dev_CallGate"
     assert config.agentcore_runtime_arn_pattern_audit_agent == "arn:aws:bedrock-agentcore:us-east-1:111122223333:runtime/MyProject_dev_AuditAgent-*"
     # urls of what is named at deploy time
     assert config.get_agentcore_runtime_url("MyProject_dev_AuditAgent-abc") == "https://us-east-1.console.aws.amazon.com/bedrock-agentcore/agents/MyProject_dev_AuditAgent-abc"

@@ -20,6 +20,7 @@ from agent_app.devtools.local_run import run
 from agent_app.devtools.local_run import main
 
 import sys
+import json
 
 import pytest
 
@@ -112,6 +113,14 @@ def test_get_call_args(specs):
     assert args[:3] == ["--url", "http://localhost:18734", "--prompt"]
 
 
+def test_get_call_args_payload(config: Config):
+    """A runtime whose request is not a prompt is sent its whole sample payload."""
+    gate = get_runtime_specs(config)[2]
+    args = get_call_args(gate)
+    assert args[:3] == ["--url", "http://localhost:18735", "--payload"]
+    assert json.loads(args[3]) == gate.sample_payload
+
+
 def test_serve(executed, monkeypatch, capsys):
     monkeypatch.setenv("KEEP_ME", "1")
     assert serve({"A": "b"}, ["prog", "--x"], port=18799) == 0
@@ -147,7 +156,9 @@ def test_run(executed, config: Config, monkeypatch):
     )
     assert run("AuditMcp", "call", config) == 0
     assert run("AuditAgent", "call", config) == 0
+    assert run("CallGate", "call", config) == 0
     assert "--tool" in calls[0] and "--prompt" in calls[1]
+    assert "--payload" in calls[2]
     with pytest.raises(ValueError, match="no runtime 'Missing'"):
         run("Missing", "local", config)
 

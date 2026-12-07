@@ -130,7 +130,9 @@ def get_call_args(spec: RuntimeSpec) -> list[str]:
             "--arguments",
             json.dumps(params.get("arguments", {})),
         ]
-    return ["--url", url, "--prompt", payload["prompt"]]
+    if set(payload) == {"prompt"}:
+        return ["--url", url, "--prompt", payload["prompt"]]
+    return ["--url", url, "--payload", json.dumps(payload)]
 
 
 def serve(extra_env: dict[str, str], argv: list[str], port: int) -> int:

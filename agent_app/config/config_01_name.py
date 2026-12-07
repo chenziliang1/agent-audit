@@ -471,6 +471,23 @@ class ConfigNameMixin:
         )
 
     @cached_property
+    def agentcore_runtime_name_call_gate(self: Config) -> str:
+        """
+        Name of the call gate runtime in ``agentcore.json``, ``CallGate``.
+        """
+        return "CallGate"
+
+    @cached_property
+    def agentcore_runtime_physical_name_call_gate(self: Config) -> str:
+        """
+        Physical name of :attr:`agentcore_runtime_name_call_gate`,
+        such as ``MyProject_dev_CallGate``.
+        """
+        return self.get_agentcore_runtime_physical_name(
+            self.agentcore_runtime_name_call_gate
+        )
+
+    @cached_property
     def agentcore_runtime_arn_pattern_audit_agent(self: Config) -> str:
         """
         IAM resource pattern of :attr:`agentcore_runtime_physical_name_audit_agent`

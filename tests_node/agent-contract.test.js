@@ -3,10 +3,13 @@ import assert from 'node:assert';
 
 import {
   AgentResponseError,
+  AgentStreamError,
   MAX_PROMPT_CHARS,
   humanizeCategory,
   lastUserText,
+  parseAgentEvent,
   parseAgentResponse,
+  splitSseEvents,
   toRuntimeSessionId,
 } from '../lib/agent/contract.ts';
 
@@ -109,6 +112,65 @@ test('parseAgentResponse names the field that is wrong', () => {
       return true;
     });
   }
+});
+
+test('parseAgentEvent reads the two events of a streamed answer', () => {
+  assert.deepStrictEqual(parseAgentEvent({ type: 'step', step: { tool: 'get_widget', target: 'ses_widget_001' } }), {
+    type: 'step',
+    step: { tool: 'get_widget', target: 'ses_widget_001' },
+  });
+  // a call that is about no record has no target, said as null or not at all
+  for (const step of [{ tool: 'list_widgets', target: null }, { tool: 'list_widgets' }]) {
+    assert.deepStrictEqual(parseAgentEvent({ type: 'step', step }).step, { tool: 'list_widgets', target: null });
+  }
+  // the answer is checked like one that was not streamed
+  const event = parseAgentEvent({ type: 'answer', answer: { result: 'ok', verdicts: [VERDICT] } });
+  assert.deepStrictEqual(event, {
+    type: 'answer',
+    answer: { result: 'ok', verdicts: [VERDICT], refused: false, models: [] },
+  });
+  // an event of a kind this page does not know is skipped, not an error
+  assert.strictEqual(parseAgentEvent({ type: 'heartbeat' }), null);
+  assert.strictEqual(parseAgentEvent({}), null);
+});
+
+test('parseAgentEvent turns a failure reported in the stream into an error', () => {
+  const failure = { error: 'the widget press jammed', error_type: 'ValueError', message: 'An error occurred' };
+  assert.throws(() => parseAgentEvent(failure), (error) => {
+    assert.ok(error instanceof AgentStreamError);
+    assert.match(error.message, /ValueError.*the widget press jammed/);
+    return true;
+  });
+  assert.throws(() => parseAgentEvent({ error: 'boom' }), AgentStreamError);
+  const cases = [
+    ['data', 'the event is not an object'],
+    [{ type: 'step' }, 'step is not an object'],
+    [{ type: 'step', step: { target: 'x' } }, 'step.tool is not a string'],
+    [{ type: 'step', step: { tool: 'get_widget', target: 7 } }, 'step.target is not a string'],
+    [{ type: 'answer', answer: { result: 'ok' } }, 'verdicts is not a list'],
+  ];
+  for (const [raw, message] of cases) {
+    assert.throws(() => parseAgentEvent(raw), (error) => {
+      assert.ok(error instanceof AgentResponseError);
+      assert.strictEqual(error.message, message);
+      return true;
+    });
+  }
+});
+
+test('splitSseEvents gives the complete events and keeps the unfinished one', () => {
+  assert.deepStrictEqual(splitSseEvents('data: {"a":1}\n\ndata: {"b":2}\n\ndata: {"c"'), {
+    events: ['{"a":1}', '{"b":2}'],
+    rest: 'data: {"c"',
+  });
+  // the rest of that event arrives with the next piece
+  assert.deepStrictEqual(splitSseEvents('data: {"c"' + ':3}\n\n'), { events: ['{"c":3}'], rest: '' });
+  // CRLF line ends, a data line without the space, several data lines, a comment
+  assert.deepStrictEqual(splitSseEvents('data:one\r\n\r\n: keep-alive\n\ndata: two\ndata: three\n\n'), {
+    events: ['one', 'two\nthree'],
+    rest: '',
+  });
+  assert.deepStrictEqual(splitSseEvents(''), { events: [], rest: '' });
 });
 
 test('humanizeCategory and the prompt limit', () => {

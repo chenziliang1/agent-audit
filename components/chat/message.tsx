@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { AssistantAvatar } from "./AssistantAvatar";
 import { Markdown } from "./markdown";
+import { StepTrail } from "./StepTrail";
 import { RefusalNotice, VerdictCard } from "./VerdictCard";
 import type { SiteConfig } from "@/lib/site/schema";
 import { cn } from "@/lib/utils";
@@ -62,12 +63,32 @@ export const PreviewMessage = ({
   message,
   append,
   verdictLabels,
+  stepLabels,
+  isStreaming = false,
 }: {
   message: UIMessage;
   append?: (message: any) => Promise<string | null | undefined>;
   /** The words of a verdict card; from `data/site.toml`, like all UI copy. */
   verdictLabels: SiteConfig["chat"]["verdict"];
+  /** The words of the trail of the agent's steps; from `data/site.toml` too. */
+  stepLabels: SiteConfig["chat"]["steps"];
+  /** This message is the answer being received right now. */
+  isStreaming?: boolean;
 }) => {
+  // The agent's steps arrive as data parts before anything of the answer
+  // (lib/agent/message.ts). They are drawn as one trail above the answer, and
+  // the agent is still working for as long as they are all there is.
+  const parts: any[] = message.parts ?? [];
+  const steps = parts
+    .filter((part) => part.type === 'data-step' && part.data)
+    .map((part) => part.data);
+  const hasAnswer = parts.some(
+    (part) =>
+      part.type === 'data-verdict' ||
+      part.type === 'data-refusal' ||
+      (part.type === 'text' && part.text),
+  );
+
   return (
     <motion.div
       className="w-full mx-auto max-w-3xl group/message"
@@ -99,6 +120,13 @@ export const PreviewMessage = ({
           {/* AI SDK v5: Use parts instead of content */}
           {message.parts && message.parts.length > 0 && (
             <div className="flex flex-col gap-4">
+              {steps.length > 0 && (
+                <StepTrail
+                  steps={steps}
+                  active={isStreaming && !hasAnswer}
+                  labels={stepLabels}
+                />
+              )}
               {message.parts.map((part: any, index: number) => {
                 // Render reasoning/thinking content
                 if (part.type === 'reasoning' && part.text) {

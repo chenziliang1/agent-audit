@@ -218,6 +218,31 @@ judgedByLabel = "Judged by"
 # Shown instead of an answer when the model declined to read the request.
 refusalTitle = "The model declined this request"
 
+# The trail of the agent's steps: one line per tool call it starts, drawn while
+# it works and kept, folded, above its answer. The tool's name and the session
+# or agent a call is about come from the agent; the words around them are
+# written here.
+[chat.steps]
+# Above the trail while the agent is still working.
+workingLabel = "Working"
+# On the folded trail of a finished answer, before the number of steps.
+doneLabel = "Steps taken"
+# The line of a tool that has none of its own below.
+otherTool = "Calling a tool"
+
+# One line per tool the agent has, by the tool's name: the eight of the MCP
+# server and its own, record_verdict.
+[chat.steps.tools]
+list_policies = "Reading the policies"
+get_org_context = "Reading the company's facts"
+list_tool_definitions = "Reading the tool definitions"
+list_agents = "Listing the agents"
+get_agent = "Looking up the agent"
+list_sessions = "Listing the sessions"
+get_session = "Reading the session"
+search_tool_calls = "Searching the tool calls"
+record_verdict = "Recording the verdict"
+
 
 # === kickstart questions: exactly 12 ======================================
 #

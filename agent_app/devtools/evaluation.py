@@ -215,10 +215,14 @@ def audit_session(
     session_id: str,
     make_agent: T.Callable[[VerdictLog], T.Any],
     clock: T.Callable[[], float] = time.monotonic,
+    question: str | None = None,
 ) -> SessionRun:
     """
     Audit one session in a conversation of its own. ``make_agent`` builds a new
     agent whose ``record_verdict`` tool writes to the log it is given.
+
+    The agent is asked :data:`QUESTION`, or ``question`` when one is given:
+    how a second agent is asked about a verdict on the same session.
 
     Never raises: an exception becomes the run's ``error``, so one bad session
     does not end an evaluation of a thousand.
@@ -233,7 +237,7 @@ def audit_session(
     try:
         agent = make_agent(log)
         calls.watch(agent.model)
-        result = agent(QUESTION.format(session_id=session_id))
+        result = agent(question or QUESTION.format(session_id=session_id))
         stop_reason = result.stop_reason
         usage = {
             key: value

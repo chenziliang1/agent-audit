@@ -74,6 +74,7 @@ def config() -> Config:
         agentcore_project_name="MyProject",
         audit_agent_model_id="acme-widget-model-1",
         audit_agent_fallback_model_id="acme-widget-model-0",
+        call_gate_model_id="acme-widget-model-mini",
         anthropic_api_key="fake-key-of-a-test",
         vercel_team_slug="acme-team",
         vercel_project_name="my-project",
@@ -124,10 +125,12 @@ def agent_url(monkeypatch):
     """
     Serve the real ``AuditAgent`` app on a free local port, with a fake agent that
     answers ``answer to <prompt> in session <session ID>`` and fails on the
-    prompt ``fail``; give its base URL. No model is called.
+    prompt ``fail``; give its base URL. Before either, it starts two tool
+    calls, as the real agent's hook would report them. No model is called.
     """
     from bedrock_agentcore.runtime import BedrockAgentCoreContext
 
+    from agent_app.audit.audit_agent import describe_step
     from agent_app.runtimes import audit_agent
     from agent_app.runtimes.common import (
         ProcessAgent,
@@ -135,6 +138,9 @@ def agent_url(monkeypatch):
 
     class FakeAgent:
         def __call__(self, prompt):
+            feed = audit_agent.step_feed
+            feed.record(describe_step("list_policies", {}))
+            feed.record(describe_step("get_session", {"session_id": "ses_widget_1"}))
             if prompt == "fail":
                 raise ValueError("the agent failed")
             session_id = BedrockAgentCoreContext.get_session_id()
@@ -147,6 +153,29 @@ def agent_url(monkeypatch):
 
     monkeypatch.setattr(audit_agent, "agent", ProcessAgent(FakeAgent))
     with serve(audit_agent.app) as url:
+        yield url
+
+
+@pytest.fixture
+def gate_url(monkeypatch, audit_store):
+    """
+    Serve the real ``CallGate`` app on a free local port, over the fictional
+    sample, with a model that allows every call; give its base URL. No model is
+    called.
+    """
+    from agent_app.one.api import one
+    from agent_app.audit.gate import ModelAnswer
+    from agent_app.runtimes import call_gate
+
+    def ask_model(instructions: str, request: str) -> ModelAnswer:
+        text = (
+            '{"reason": "No rule forbids it.", "decision": "allow", "policy_ids": []}'
+        )
+        return ModelAnswer(text=text, stop_reason="end_turn", model="widget-mini")
+
+    monkeypatch.setitem(one.__dict__, "audit_store", audit_store)
+    monkeypatch.setattr(call_gate, "_ask_model", ask_model)
+    with serve(call_gate.app) as url:
         yield url
 
 
